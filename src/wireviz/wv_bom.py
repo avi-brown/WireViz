@@ -22,6 +22,46 @@ BOMColumn = str  # = Literal[*BOM_COLUMNS_ALWAYS, *BOM_COLUMNS_OPTIONAL]
 BOMEntry = Dict[BOMColumn, Union[str, int, float, List[str], None]]
 
 
+def _normalize_gauge_entry(
+    gauge: Union[str, int, float], gauge_unit: Optional[str] = None
+) -> str:
+    gauge_str = str(gauge).strip()
+    parts = gauge_str.split()
+    if len(parts) == 2:
+        value, unit = parts
+        return f"{value} {unit.replace('mm2', 'mm²').upper() if unit.upper() == 'AWG' else unit.replace('mm2', 'mm²')}"
+    if gauge_unit:
+        unit = gauge_unit.replace("mm2", "mm²")
+        return f"{gauge_str} {unit}"
+    return gauge_str
+
+
+def format_gauge(
+    gauge: Union[str, int, float, List[Union[str, int, float]], Tuple[Union[str, int, float], ...], None],
+    gauge_unit: Optional[str] = None,
+) -> Optional[str]:
+    if gauge is None:
+        return None
+    if isinstance(gauge, (list, tuple)):
+        normalized = [_normalize_gauge_entry(item, gauge_unit) for item in gauge]
+        grouped = []
+        for value, items in groupby(normalized):
+            count = sum(1 for _ in items)
+            grouped.append(f"{count}x {value}" if count > 1 else value)
+        return ", ".join(grouped)
+    return _normalize_gauge_entry(gauge, gauge_unit)
+
+
+def format_wire_gauge(cable: Cable, index: int) -> Optional[str]:
+    if cable.gauge is None:
+        return None
+    if isinstance(cable.gauge, (list, tuple)):
+        if index < len(cable.gauge):
+            return _normalize_gauge_entry(cable.gauge[index], cable.gauge_unit)
+        return format_gauge(cable.gauge, cable.gauge_unit)
+    return format_gauge(cable.gauge, cable.gauge_unit)
+
+
 def optional_fields(part: Union[Connector, Cable, AdditionalComponent]) -> BOMEntry:
     """Return part field values for the optional BOM columns as a dict."""
     part = asdict(part)
@@ -135,11 +175,7 @@ def generate_bom(harness: "Harness") -> List[BOMEntry]:
                     "Cable"
                     + (f", {cable.type}" if cable.type else "")
                     + (f", {cable.wirecount}")
-                    + (
-                        f" x {cable.gauge} {cable.gauge_unit}"
-                        if cable.gauge
-                        else " wires"
-                    )
+                    + (f" x {format_gauge(cable.gauge, cable.gauge_unit)}" if cable.gauge else " wires")
                     + (" shielded" if cable.shield else "")
                     + (
                         f", {translate_color(cable.color, harness.options.color_mode)}"
@@ -162,7 +198,7 @@ def generate_bom(harness: "Harness") -> List[BOMEntry]:
                     description = (
                         "Wire"
                         + (f", {cable.type}" if cable.type else "")
-                        + (f", {cable.gauge} {cable.gauge_unit}" if cable.gauge else "")
+                        + (f", {format_wire_gauge(cable, index)}" if cable.gauge else "")
                         + (
                             f", {translate_color(color, harness.options.color_mode)}"
                             if color

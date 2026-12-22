@@ -26,6 +26,8 @@ from wireviz.wv_bom import (
     HEADER_SPN,
     bom_list,
     component_table_entry,
+    format_gauge,
+    format_wire_gauge,
     generate_bom,
     get_additional_component_table,
     pn_info_string,
@@ -63,6 +65,28 @@ def check_old(node: str, old_attr: dict, args: dict) -> None:
     for attr, descr in old_attr.items():
         if attr in args:
             raise ValueError(f"'{attr}' in {node}: '{attr}' {descr}")
+
+
+def title_block_label(metadata: Metadata) -> str:
+    title = str(metadata.get("title", "")).strip()
+    date = str(metadata.get("date", "")).strip()
+    version = str(metadata.get("version", "")).strip()
+    if not any([title, date, version]):
+        return ""
+    rows = []
+    if title:
+        rows.append(
+            f'<TR><TD COLSPAN="2" BALIGN="LEFT"><B>{title}</B></TD></TR>'
+        )
+    if date:
+        rows.append(f"<TR><TD><B>DATE</B></TD><TD>{date}</TD></TR>")
+    if version:
+        rows.append(f"<TR><TD><B>VERSION</B></TD><TD>{version}</TD></TR>")
+    return (
+        '<<TABLE BORDER="1" CELLBORDER="1" CELLSPACING="0" CELLPADDING="6">'
+        + "".join(rows)
+        + "</TABLE>>"
+    )
 
 
 @dataclass
@@ -172,6 +196,10 @@ class Harness:
             bgcolor=wv_colors.translate_color(self.options.bgcolor, "HEX"),
             nodesep="0.33",
             fontname=self.options.fontname,
+            label=title_block_label(self.metadata),
+            labelloc="b",
+            labeljust="r",
+            pad="0.4",
         )  # TODO: Add graph attribute: charset="utf-8",
         dot.attr(
             "node",
@@ -298,7 +326,7 @@ class Harness:
             html = []
 
             awg_fmt = ""
-            if cable.show_equiv:
+            if cable.show_equiv and not isinstance(cable.gauge, (list, tuple)):
                 # Only convert units we actually know about, i.e. currently
                 # mm2 and awg --- other units _are_ technically allowed,
                 # and passed through as-is.
@@ -320,7 +348,7 @@ class Harness:
                         cable.spn if not isinstance(cable.spn, list) else None))],
                     [html_line_breaks(cable.type),
                      f'{cable.wirecount}x' if cable.show_wirecount else None,
-                     f'{cable.gauge} {cable.gauge_unit}{awg_fmt}' if cable.gauge else None,
+                     f'{format_gauge(cable.gauge, cable.gauge_unit)}{awg_fmt}' if cable.gauge else None,
                      '+ S' if cable.shield else None,
                      f'{cable.length} {cable.length_unit}' if cable.length > 0 else None,
                      translate_color(cable.color, self.options.color_mode) if cable.color else None,
@@ -352,11 +380,15 @@ class Harness:
                 colorstr = wv_colors.translate_color(
                     connection_color, self.options.color_mode
                 )
-                if colorstr:
+                if colorstr and colorstr != "WH":
                     wireinfo.append(colorstr)
                 if cable.wirelabels:
                     wireinfo.append(wirelabel if wirelabel is not None else "")
-                wirehtml.append(f'     {":".join(wireinfo)}')
+                wire_gauge = format_wire_gauge(cable, i - 1)
+                wiretext = ":".join(wireinfo)
+                if wire_gauge:
+                    wiretext = f"{wiretext} [{wire_gauge}]"
+                wirehtml.append(f"     {wiretext}")
 
                 wirehtml.append(f"    </td>")
                 wirehtml.append(f"    <td><!-- {i}_out --></td>")
