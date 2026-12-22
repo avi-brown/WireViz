@@ -1,0 +1,68 @@
+{
+  "name": "wireviz-layout",
+  "displayName": "WireViz Layout Editor",
+  "description": "Open a WireViz harness YAML in the drag-and-drop layout editor inside VS Code.",
+  "version": "0.1.0",
+  "publisher": "avi-brown",
+  "license": "GPL-3.0-only",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Visualization"],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "commands": [
+      {
+        "command": "wirevizLayout.open",
+        "title": "Open WireViz Layout Editor",
+        "category": "WireViz",
+        "icon": "$(circuit-board)"
+      },
+      {
+        "command": "wirevizLayout.build",
+        "title": "Build WireViz Outputs",
+        "category": "WireViz",
+        "icon": "$(play)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "wirevizLayout.open",
+          "when": "resourceExtname == .yml || resourceExtname == .yaml",
+          "group": "navigation@1"
+        },
+        {
+          "command": "wirevizLayout.build",
+          "when": "resourceExtname == .yml || resourceExtname == .yaml",
+          "group": "navigation@2"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "wirevizLayout.open",
+          "when": "resourceExtname == .yml || resourceExtname == .yaml",
+          "group": "navigation@9"
+        }
+      ],
+      "commandPalette": [
+        { "command": "wirevizLayout.open", "when": "resourceExtname == .yml || resourceExtname == .yaml" },
+        { "command": "wirevizLayout.build", "when": "resourceExtname == .yml || resourceExtname == .yaml" }
+      ]
+    },
+    "configuration": {
+      "title": "WireViz Layout Editor",
+      "properties": {
+        "wirevizLayout.command": {
+          "type": "string",
+          "default": "",
+          "description": "WireViz command to run. Empty: use the nearest wireviz.sh found in the YAML file's folder or a parent folder, else 'wireviz' on PATH."
+        },
+        "wirevizLayout.afterBuild": {
+          "type": "string",
+          "default": "",
+          "description": "Optional shell command run in the YAML file's folder after each build and each Save in the editor, e.g. 'python3 ../stripe_wires.py harness.svg'. {stem} is replaced with the YAML file name without extension."
+        }
+      }
+    }
+  }
+}

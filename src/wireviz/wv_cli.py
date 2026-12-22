@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -12,6 +13,7 @@ if __name__ == "__main__":
 import wireviz.wireviz as wv
 from wireviz import APP_NAME, __version__
 from wireviz.wv_helper import file_read_text
+from wireviz.wv_layout import layout_path_for
 
 format_codes = {
     # "c": "csv",
@@ -65,13 +67,53 @@ epilog += ", ".join([f"{key} ({value.upper()})" for key, value in format_codes.i
     help="File name (without extension) to use for output files, if different from input file name.",
 )
 @click.option(
+    "-e",
+    "--edit",
+    is_flag=True,
+    default=False,
+    help="Open FILE in the interactive layout editor (browser). "
+    "Saved block positions go to <FILE>.layout.yml.",
+)
+@click.option(
+    "--port",
+    default=0,
+    type=int,
+    show_default=True,
+    help="Port for --edit (0: any free port).",
+)
+@click.option(
+    "--no-browser",
+    is_flag=True,
+    default=False,
+    help="With --edit: do not open a browser, only print the URL.",
+)
+@click.option(
+    "--after-build",
+    default=None,
+    type=str,
+    help="Shell command run in the input file's folder after each build "
+    "(also after each Save in --edit). {stem} is replaced with the input file "
+    "name without extension.",
+)
+@click.option(
     "-V",
     "--version",
     is_flag=True,
     default=False,
     help=f"Output {APP_NAME} version and exit.",
 )
-def wireviz(file, format, prepend, output_dir, output_name, version):
+def wireviz(
+    file,
+    format,
+    prepend,
+    output_dir,
+    output_name,
+    edit,
+    port,
+    no_browser,
+    after_build,
+    version,
+):
     """
     Parses the provided FILE and generates the specified outputs.
     """
@@ -115,6 +157,9 @@ def wireviz(file, format, prepend, output_dir, output_name, version):
     else:
         prepend_input = ""
 
+    if edit and len(filepaths) != 1:
+        raise Exception("--edit takes exactly one input file")
+
     # run WireVIz on each input file
     for file in filepaths:
         file = Path(file)
@@ -122,7 +167,8 @@ def wireviz(file, format, prepend, output_dir, output_name, version):
             raise Exception(f"File does not exist:\n{file}")
 
         # file_out = file.with_suffix("") if not output_file else output_file
-        _output_dir = file.parent if not output_dir else output_dir
+        file = file.resolve()  # absolute, so --edit can change the working directory
+        _output_dir = file.parent if not output_dir else Path(output_dir).resolve()
         _output_name = file.stem if not output_name else output_name
 
         print("Input file:  ", file)
@@ -136,15 +182,38 @@ def wireviz(file, format, prepend, output_dir, output_name, version):
         yaml_input = prepend_input + yaml_input
         image_paths = {file_dir}
         for p in prepend:
-            image_paths.add(Path(p).parent)
+            image_paths.add(Path(p).resolve().parent)
 
-        wv.parse(
-            yaml_input,
-            output_formats=output_formats,
-            output_dir=_output_dir,
-            output_name=_output_name,
-            image_paths=list(image_paths),
-        )
+        def build_outputs(file=file, _output_dir=_output_dir, _output_name=_output_name):
+            # read the YAML file again, so edits made while the editor runs are used
+            wv.parse(
+                prepend_input + file_read_text(file),
+                output_formats=output_formats,
+                output_dir=_output_dir,
+                output_name=_output_name,
+                image_paths=list(image_paths),
+                layout_file=layout_path_for(file),
+            )
+            if after_build:
+                cmd = after_build.replace("{stem}", file.stem)
+                print("After build: ", cmd)
+                subprocess.run(cmd, shell=True, cwd=file.parent, check=True)
+
+        if edit:
+            from wireviz.wv_editor import EditorSession, serve
+
+            os.chdir(file.resolve().parent)  # resolve relative image paths like a build
+            session = EditorSession(
+                yaml_file=file.resolve(),
+                layout_file=layout_path_for(file.resolve()),
+                prepend_input=prepend_input,
+                image_paths=[Path(p).resolve() for p in image_paths],
+                build_outputs=build_outputs,
+            )
+            serve(session, port=port, open_browser=not no_browser)
+            return
+
+        build_outputs()
 
     print()
 

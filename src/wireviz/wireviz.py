@@ -13,6 +13,7 @@ if __name__ == "__main__":
 
 from wireviz.DataClasses import Metadata, Options, Tweak
 from wireviz.Harness import Harness
+from wireviz.wv_layout import layout_path_for, load_layout
 from wireviz.wv_helper import (
     expand,
     file_read_text,
@@ -31,6 +32,7 @@ def parse(
     output_dir: Union[str, Path] = None,
     output_name: Union[None, str] = None,
     image_paths: Union[Path, str, List] = [],
+    layout_file: Union[None, str, Path] = None,
 ) -> Any:
     """
     This function takes an input, parses it as a WireViz Harness file,
@@ -75,6 +77,10 @@ def parse(
             Paths to use when resolving any image paths included in the data.
             Note: If inp is a path to a YAML file,
             its parent directory will automatically be included in the list.
+        layout_file (Path | str, optional):
+            Layout sidecar file with saved block positions (see wv_layout.py).
+            If it exists, nodes are drawn at the saved positions.
+            Defaults to <input>.layout.yml if inp is a path to a YAML file.
 
     Returns:
         Depending on the return_types parameter, may return:
@@ -116,6 +122,10 @@ def parse(
         options=Options(**yaml_data.get("options", {})),
         tweak=Tweak(**yaml_data.get("tweak", {})),
     )
+    if layout_file is None and yaml_file:
+        layout_file = layout_path_for(yaml_file)
+    if layout_file is not None and Path(layout_file).exists():
+        harness.layout = load_layout(layout_file)
     # others
     # store mapping of components to their respective template
     designators_and_templates = {}
