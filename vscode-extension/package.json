@@ -2,13 +2,19 @@
   "name": "wireviz-layout",
   "displayName": "WireViz Layout Editor",
   "description": "Open a WireViz harness YAML in the drag-and-drop layout editor inside VS Code.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "avi-brown",
   "license": "GPL-3.0-only",
-  "engines": { "vscode": "^1.80.0" },
-  "categories": ["Visualization"],
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Visualization"
+  ],
   "main": "./extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "contributes": {
     "commands": [
       {
@@ -28,12 +34,12 @@
       "editor/title": [
         {
           "command": "wirevizLayout.open",
-          "when": "resourceExtname == .yml || resourceExtname == .yaml",
+          "when": "wirevizLayout.inProject",
           "group": "navigation@1"
         },
         {
           "command": "wirevizLayout.build",
-          "when": "resourceExtname == .yml || resourceExtname == .yaml",
+          "when": "wirevizLayout.inProject",
           "group": "navigation@2"
         }
       ],
@@ -45,8 +51,12 @@
         }
       ],
       "commandPalette": [
-        { "command": "wirevizLayout.open", "when": "resourceExtname == .yml || resourceExtname == .yaml" },
-        { "command": "wirevizLayout.build", "when": "resourceExtname == .yml || resourceExtname == .yaml" }
+        {
+          "command": "wirevizLayout.open"
+        },
+        {
+          "command": "wirevizLayout.build"
+        }
       ]
     },
     "configuration": {

@@ -8,6 +8,8 @@ const path = require("path");
 
 const sessions = new Map(); // yaml path -> { panel, proc }
 let output;
+let extContext;  // for workspaceState (last opened harness)
+let statusItem;  // status bar button, shown when the workspace has a harness
 
 function findCommand(yamlPath) {
   const configured = vscode.workspace.getConfiguration("wirevizLayout").get("command");
@@ -27,10 +29,103 @@ function baseArgs() {
   return after ? ["--after-build", after] : [];
 }
 
-function targetFile(uri) {
-  if (uri && uri.fsPath) return uri.fsPath;
+// ---- project detection -----------------------------------------------------
+// A WireViz project dir: the active file's folder, or the nearest parent folder
+// inside the workspace, that holds a YAML file with top-level WireViz sections.
+const WIREVIZ_KEYS = /^(connectors|cables|connections):/m;
+
+function isWirevizYaml(file) {
+  if (!/\.ya?ml$/i.test(file) || /\.layout\.ya?ml$/i.test(file)) return false;
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile() || st.size > 2_000_000) return false;
+    return WIREVIZ_KEYS.test(fs.readFileSync(file, "utf8"));
+  } catch { return false; }
+}
+
+function wirevizYamlsIn(dir) {
+  try {
+    return fs.readdirSync(dir).map((f) => path.join(dir, f)).filter(isWirevizYaml).sort();
+  } catch { return []; }
+}
+
+function projectYamls(file) {
+  const ws = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file));
+  const stop = ws ? ws.uri.fsPath : path.parse(file).root;
+  let dir = path.dirname(file);
+  for (;;) {
+    const ymls = wirevizYamlsIn(dir);
+    if (ymls.length) return ymls;
+    if (dir === stop || path.dirname(dir) === dir) return [];
+    dir = path.dirname(dir);
+  }
+}
+
+function activeFile() {
+  const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+  const input = tab && tab.input;
+  if (input && input.uri && input.uri.scheme === "file") return input.uri.fsPath;
+  if (input && input.modified && input.modified.scheme === "file") return input.modified.fsPath;
   const ed = vscode.window.activeTextEditor;
-  return ed ? ed.document.uri.fsPath : undefined;
+  return ed && ed.document.uri.scheme === "file" ? ed.document.uri.fsPath : undefined;
+}
+
+let lastProjectFile;  // last file seen inside a project (used from the editor's own tab)
+function updateContext() {
+  const file = activeFile();
+  if (file) {
+    const inProject = projectYamls(file).length > 0;
+    if (inProject) lastProjectFile = file;
+    vscode.commands.executeCommand("setContext", "wirevizLayout.inProject", inProject);
+  }
+  // no file (e.g. the layout editor tab itself): keep the previous state
+}
+
+// All WireViz harness YAML files in the workspace.
+async function workspaceYamls() {
+  const uris = await vscode.workspace.findFiles(
+    "**/*.{yml,yaml}", "**/{node_modules,.git,.venv*}/**", 1000);
+  return uris.map((u) => u.fsPath).filter(isWirevizYaml).sort();
+}
+
+async function pickYaml(ymls) {
+  if (ymls.length <= 1) return ymls[0];
+  const last = extContext.workspaceState.get("lastYaml");
+  const ordered = ymls.includes(last) ? [last, ...ymls.filter((f) => f !== last)] : ymls;
+  const root = (f) => {
+    const ws = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(f));
+    return ws ? path.relative(ws.uri.fsPath, path.dirname(f)) || "." : path.dirname(f);
+  };
+  const pick = await vscode.window.showQuickPick(
+    ordered.map((f) => ({ label: path.basename(path.dirname(f)) + "/" + path.basename(f),
+                          description: root(f), file: f })),
+    { placeHolder: "WireViz harness to open" });
+  return pick && pick.file;
+}
+
+// The harness to use: the given YAML, else the project of the active (or last
+// project) file, else one of the workspace harnesses.
+async function targetFile(uri) {
+  if (uri && uri.fsPath && isWirevizYaml(uri.fsPath)) return uri.fsPath;
+  const file = (uri && uri.fsPath) || activeFile() || lastProjectFile;
+  if (file && isWirevizYaml(file)) return file;
+  const ymls = file ? projectYamls(file) : [];
+  return pickYaml(ymls.length ? ymls : await workspaceYamls());
+}
+
+async function updateStatusItem() {
+  if ((await workspaceYamls()).length) statusItem.show();
+  else statusItem.hide();
+}
+
+// Show the editor alone in the window: maximize its editor group and hide the
+// side bars and the panel. View > Appearance restores them (or Ctrl+B for the side bar).
+async function maximize() {
+  try {
+    await vscode.commands.executeCommand("workbench.action.maximizeEditorHideSidebar");
+  } catch (err) {
+    output.appendLine(`[could not maximize the editor: ${err.message}]`);
+  }
 }
 
 function run(cmd, args, cwd) {
@@ -39,10 +134,14 @@ function run(cmd, args, cwd) {
 }
 
 async function openEditor(uri) {
-  const file = targetFile(uri);
-  if (!file) return vscode.window.showErrorMessage("WireViz: open a harness YAML file first.");
+  const file = await targetFile(uri);
+  if (!file) return vscode.window.showErrorMessage("WireViz: no harness YAML file found.");
+  extContext.workspaceState.update("lastYaml", file);
   const existing = sessions.get(file);
-  if (existing) return existing.panel.reveal();
+  if (existing) {
+    existing.panel.reveal(vscode.ViewColumn.Active);
+    return maximize();
+  }
 
   const doc = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === file);
   if (doc && doc.isDirty) await doc.save();
@@ -52,6 +151,7 @@ async function openEditor(uri) {
     "wirevizLayout", `Layout: ${name}`, vscode.ViewColumn.Active,
     { enableScripts: true, retainContextWhenHidden: true });
   panel.iconPath = new vscode.ThemeIcon("circuit-board");
+  await maximize();
   panel.webview.html = page(`<p>Starting WireViz editor for ${escapeHtml(name)}...</p>`);
 
   const proc = run(findCommand(file),
@@ -92,8 +192,8 @@ async function openEditor(uri) {
 }
 
 async function build(uri) {
-  const file = targetFile(uri);
-  if (!file) return vscode.window.showErrorMessage("WireViz: open a harness YAML file first.");
+  const file = await targetFile(uri);
+  if (!file) return vscode.window.showErrorMessage("WireViz: no harness YAML file found.");
   const doc = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === file);
   if (doc && doc.isDirty) await doc.save();
   await vscode.window.withProgress(
@@ -123,11 +223,30 @@ function page(body, frameSrc) {
 }
 
 function activate(context) {
+  extContext = context;
   output = vscode.window.createOutputChannel("WireViz");
+  statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
+  statusItem.text = "$(circuit-board) WireViz layout";
+  statusItem.tooltip = "Open the WireViz layout editor";
+  statusItem.command = "wirevizLayout.open";
+  const watcher = vscode.workspace.createFileSystemWatcher("**/*.{yml,yaml}");
   context.subscriptions.push(
     output,
+    statusItem,
+    watcher,
+    watcher.onDidCreate(updateStatusItem),
+    watcher.onDidDelete(updateStatusItem),
+    watcher.onDidChange(updateStatusItem),
+    vscode.workspace.onDidChangeWorkspaceFolders(updateStatusItem),
     vscode.commands.registerCommand("wirevizLayout.open", openEditor),
-    vscode.commands.registerCommand("wirevizLayout.build", build));
+    vscode.commands.registerCommand("wirevizLayout.build", build),
+    vscode.window.tabGroups.onDidChangeTabs(updateContext),
+    vscode.window.onDidChangeActiveTextEditor(updateContext),
+    vscode.workspace.onDidSaveTextDocument(updateContext),
+    vscode.workspace.onDidCreateFiles(updateContext),
+    vscode.workspace.onDidDeleteFiles(updateContext));
+  updateContext();
+  updateStatusItem();
 }
 
 function deactivate() {
