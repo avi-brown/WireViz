@@ -20,7 +20,7 @@ format_codes = {
     "g": "gv",
     "h": "html",
     "p": "png",
-    # "P": "pdf",
+    "P": "pdf",
     "s": "svg",
     "t": "tsv",
 }
@@ -39,7 +39,7 @@ epilog += ", ".join([f"{key} ({value.upper()})" for key, value in format_codes.i
 @click.option(
     "-f",
     "--format",
-    default="hpst",
+    default="hpstP",
     type=str,
     show_default=True,
     help="Output formats (see below).",

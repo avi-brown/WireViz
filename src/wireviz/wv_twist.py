@@ -137,11 +137,21 @@ def apply_twists(svg: str, specs: List[TwistSpec]) -> str:
 
 def svg_to_png(svg: str) -> Optional[bytes]:
     """Convert SVG to PNG with rsvg-convert. Return None if not available."""
+    return svg_convert(svg, "png")
+
+
+def svg_to_pdf(svg: str) -> Optional[bytes]:
+    """Convert SVG to vector PDF with rsvg-convert. Return None if not available."""
+    return svg_convert(svg, "pdf")
+
+
+def svg_convert(svg: str, fmt: str) -> Optional[bytes]:
+    """Convert SVG to fmt (png, pdf) with rsvg-convert. Return None if not available."""
     exe = shutil.which("rsvg-convert")
     if not exe:
         return None
     result = subprocess.run(
-        [exe, "--format=png"], input=svg.encode("utf-8"), capture_output=True
+        [exe, f"--format={fmt}"], input=svg.encode("utf-8"), capture_output=True
     )
     if result.returncode != 0:
         print(f"rsvg-convert failed: {result.stderr.decode(errors='replace')}")

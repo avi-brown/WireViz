@@ -23,9 +23,15 @@ from wireviz.DataClasses import (
 from wireviz.svgembed import embed_svg_images, embed_svg_images_file
 from wireviz.wv_layout import PinnedGraph, compute_pinned
 from wireviz.wv_twist import GAP as TWIST_GAP
-from wireviz.wv_twist import TwistSpec, apply_twists, svg_to_png
+from wireviz.wv_twist import TwistSpec, apply_twists, svg_to_pdf, svg_to_png
 from wireviz.wv_stripe import apply_stripes, is_two_color
 from wireviz.wv_wrap import wrap_notes
+
+PDF_FALLBACK_WARNING = (
+    "Warning: rsvg-convert not found, PDF made by Graphviz "
+    "(without twisted pairs and banded two-color wires)"
+)
+
 
 def is_splice(connector) -> bool:
     """A connector with type or category "splice" (any case) is drawn as a splice."""
@@ -838,7 +844,7 @@ class Harness:
         filename: (str, Path),
         view: bool = False,
         cleanup: bool = True,
-        fmt: tuple = ("html", "png", "svg", "tsv"),
+        fmt: tuple = ("html", "pdf", "png", "svg", "tsv"),
     ) -> None:
         # graphical output
         graph = self.graph
@@ -862,8 +868,8 @@ class Harness:
                 )
         # draw twisted pairs and embed images into SVG output
         png_from_svg = "png" in fmt and self._png_from_svg()
-        if "svg" in fmt or "html" in fmt or png_from_svg:
-            if not ("svg" in fmt or "html" in fmt):  # SVG needed for twists in PNG
+        if "svg" in fmt or "html" in fmt or png_from_svg or "pdf" in fmt:
+            if not ("svg" in fmt or "html" in fmt):  # SVG needed for PNG or PDF
                 graph.format = "svg"
                 graph.render(
                     filename=f"{filename}.tmp",
@@ -880,6 +886,20 @@ class Harness:
                     Path(f"{filename}.png").write_bytes(png)
                 else:
                     print(PNG_FALLBACK_WARNING)
+            # PDF output: vector, made from the same SVG as the other outputs
+            if "pdf" in fmt:
+                pdf = svg_to_pdf(tmp_svg.read_text())
+                if pdf is not None:
+                    Path(f"{filename}.pdf").write_bytes(pdf)
+                else:
+                    print(PDF_FALLBACK_WARNING)
+                    graph.format = "pdf"
+                    graph.render(
+                        filename=filename,
+                        view=False,
+                        cleanup=cleanup,
+                        neato_no_op=self._neato_no_op,
+                    )
         # GraphViz output
         if "gv" in fmt:
             graph.save(filename=f"{filename}.gv")
@@ -893,10 +913,6 @@ class Harness:
         # HTML output
         if "html" in fmt:
             generate_html_output(filename, bomlist, self.metadata, self.options)
-        # PDF output
-        if "pdf" in fmt:
-            # TODO: implement PDF output
-            print("PDF output is not yet supported")
         # delete SVG if not needed
         if "svg" not in fmt and Path(f"{filename}.tmp.svg").exists():
             # SVG file was just needed to generate HTML
