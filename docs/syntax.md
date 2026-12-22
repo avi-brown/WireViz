@@ -374,9 +374,11 @@ See [HTML Output Templates](../src/wireviz/templates/) for how metadata entries 
 
   # Background color of other diagram elements
   bgcolor_node: <color>        # Default = 'WH'
-  bgcolor_connector: <color>   # Default = bgcolor_node
-  bgcolor_cable: <color>       # Default = bgcolor_node
+  bgcolor_connector: <color>   # Default = '#e8f0fa' (pale blue)
+  bgcolor_cable: <color>       # Default = '#fbf3e4' (pale sand)
   bgcolor_bundle: <color>      # Default = bgcolor_cable
+  bgcolor_splice: <color>      # Default = '#efe6f8' (pale violet)
+                               # used for connectors with type or category 'splice'
 
   # How to display colors as text in the diagram
   # 'full' : Lowercase full color name

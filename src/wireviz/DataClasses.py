@@ -55,6 +55,7 @@ class Options:
     bgcolor_connector: Optional[Color] = None
     bgcolor_cable: Optional[Color] = None
     bgcolor_bundle: Optional[Color] = None
+    bgcolor_splice: Optional[Color] = None
     color_mode: ColorMode = "SHORT"
     mini_bom_mode: bool = True
     template_separator: str = "."
@@ -62,12 +63,15 @@ class Options:
     def __post_init__(self):
         if not self.bgcolor_node:
             self.bgcolor_node = self.bgcolor
+        # Subtle default colors, so the block kinds are easy to tell apart.
         if not self.bgcolor_connector:
-            self.bgcolor_connector = self.bgcolor_node
+            self.bgcolor_connector = "#e8f0fa"  # pale blue
         if not self.bgcolor_cable:
-            self.bgcolor_cable = self.bgcolor_node
+            self.bgcolor_cable = "#fbf3e4"  # pale sand
         if not self.bgcolor_bundle:
             self.bgcolor_bundle = self.bgcolor_cable
+        if not self.bgcolor_splice:
+            self.bgcolor_splice = "#efe6f8"  # pale violet
 
 
 @dataclass

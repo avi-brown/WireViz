@@ -24,10 +24,20 @@ from wireviz.svgembed import embed_svg_images, embed_svg_images_file
 from wireviz.wv_layout import PinnedGraph, compute_pinned
 from wireviz.wv_twist import GAP as TWIST_GAP
 from wireviz.wv_twist import TwistSpec, apply_twists, svg_to_png
+from wireviz.wv_stripe import apply_stripes, is_two_color
 from wireviz.wv_wrap import wrap_notes
 
+def is_splice(connector) -> bool:
+    """A connector with type or category "splice" (any case) is drawn as a splice."""
+    return any(
+        isinstance(v, str) and v.strip().lower() == "splice"
+        for v in (connector.type, connector.category)
+    )
+
+
 PNG_FALLBACK_WARNING = (
-    "Warning: rsvg-convert not found, PNG shows twisted pairs as straight wires"
+    "Warning: rsvg-convert not found, "
+    "PNG shows twisted pairs as straight wires and two-color wires as thin lines"
 )
 from wireviz.wv_bom import (
     HEADER_MPN,
@@ -313,7 +323,14 @@ class Harness:
                 label=f"<\n{html}\n>",
                 shape="box",
                 style="filled",
-                fillcolor=translate_color(self.options.bgcolor_connector, "HEX"),
+                fillcolor=translate_color(
+                    (
+                        self.options.bgcolor_splice
+                        if is_splice(connector)
+                        else self.options.bgcolor_connector
+                    ),
+                    "HEX",
+                ),
             )
 
             if len(connector.loops) > 0:
@@ -784,19 +801,23 @@ class Harness:
         )
 
     def _post_svg(self, svg: str) -> str:
-        """Changes Graphviz cannot draw: twisted pairs."""
-        return apply_twists(svg, self._twists)
+        """Changes Graphviz cannot draw: twisted pairs, banded two-color wires."""
+        return apply_stripes(apply_twists(svg, self._twists))
 
     def _png_from_svg(self) -> bool:
         """True if the PNG must be made from the post-processed SVG."""
-        return bool(self._twists)
+        return bool(self._twists) or any(
+            is_two_color(["#000000"] + get_color_hex(color, pad=True) + ["#000000"])
+            for cable in self.cables.values()
+            for color in cable.colors
+        )
 
     @property
     def png(self):
         from io import BytesIO
 
         graph = self.graph
-        if self._png_from_svg():  # twists are only drawn in SVG
+        if self._png_from_svg():  # twists and bands are only drawn in SVG
             png = svg_to_png(self.svg)
             if png is not None:
                 return png

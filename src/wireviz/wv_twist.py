@@ -19,6 +19,8 @@ import subprocess
 from dataclasses import dataclass
 from typing import List, Optional
 
+from wireviz.wv_stripe import banded, is_two_color
+
 STUB = 8.0  # length of the straight bar ends, in SVG user units (pt)
 HALF_TWIST = 3.5  # length of a half twist, relative to the bar center distance
 GAP = 10  # height of the gap between the two bars of a pair, in pt
@@ -56,8 +58,11 @@ def _wire_strokes(d: str, colors: List[str], height: float) -> List[str]:
     The first inner color fills the wire. A different middle color is drawn
     as a center stripe (e.g. GNYE: green wire, yellow stripe).
     """
-    inner = colors[1:-1] or colors
     width = max(height - 4, 1)  # 2 pt border at the top and the bottom
+    if is_two_color(colors):  # banded, as in wv_stripe.py
+        outline = f'<path d="{d}" fill="none" stroke="{colors[0]}" stroke-width="{height:.2f}"/>'
+        return [outline] + banded(d, colors[1], colors[2], width)
+    inner = colors[1:-1] or colors
     mid = inner[len(inner) // 2]
     strokes = [(colors[0], height), (inner[0], width)]
     if mid != inner[0]:
