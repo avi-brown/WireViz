@@ -272,6 +272,7 @@ class Cable:
     show_wirenumbers: Optional[bool] = None
     ignore_in_bom: bool = False
     additional_components: List[AdditionalComponent] = field(default_factory=list)
+    twisted_pairs: List[List[int]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if isinstance(self.image, dict):
@@ -346,6 +347,8 @@ class Cable:
                 )
             self.wirecount = len(self.colors)
 
+        self._check_twisted_pairs()
+
         if self.wirelabels:
             if self.shield and "s" in self.wirelabels:
                 raise Exception(
@@ -373,6 +376,36 @@ class Cable:
         for i, item in enumerate(self.additional_components):
             if isinstance(item, dict):
                 self.additional_components[i] = AdditionalComponent(**item)
+
+    def _check_twisted_pairs(self) -> None:
+        """Normalize twisted_pairs to sorted (a, a+1) tuples of 1-based wire numbers."""
+        pairs = []
+        used = set()
+        for pair in self.twisted_pairs:
+            if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+                raise Exception(
+                    f"Cable {self.name}: twisted pair {pair} must be a list of two wire numbers"
+                )
+            a, b = sorted(pair)
+            if not all(isinstance(w, int) for w in (a, b)):
+                raise Exception(
+                    f"Cable {self.name}: twisted pair {pair} must contain wire numbers (integers)"
+                )
+            if a < 1 or b > self.wirecount:
+                raise Exception(
+                    f"Cable {self.name}: twisted pair {pair} is outside wires 1-{self.wirecount}"
+                )
+            if b != a + 1:
+                raise Exception(
+                    f"Cable {self.name}: twisted pair {pair} must use two consecutive wires"
+                )
+            if a in used or b in used:
+                raise Exception(
+                    f"Cable {self.name}: wire in twisted pair {pair} is already in another pair"
+                )
+            used.update((a, b))
+            pairs.append((a, b))
+        self.twisted_pairs = sorted(pairs)
 
     # The *_pin arguments accept a tuple, but it seems not in use with the current code.
     def connect(

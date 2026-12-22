@@ -140,6 +140,12 @@ tweak:  # optional tweaking of .gv output
   color_code: <str>  # one of the supported cable color codes (see below)
 
   wirelabels: <List>  # optional; one label for each wire
+  twisted_pairs: <List>  # optional; list of [<int>, <int>] wire number pairs
+                         # e.g. twisted_pairs: [[1, 2], [3, 4]]
+                         # each pair must use two consecutive wires
+                         # a wire can be in one pair only
+                         # the pair is drawn twisted inside the cable box
+                         # (SVG and HTML; PNG requires rsvg-convert)
 
   # rendering information (all optional)
   bgcolor: <color>          # Background color of diagram cable box
