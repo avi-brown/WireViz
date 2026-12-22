@@ -2,7 +2,9 @@
 """Interactive layout editor: `wireviz --edit harness.yml`.
 
 Serves the diagram on http://127.0.0.1:<port>/ . Blocks (connectors, cables)
-can be dragged; attached wires are redrawn while dragging. Save writes all
+can be dragged; attached wires are redrawn while dragging. Ctrl + mouse wheel
+zooms about the pointer; the mouse wheels scroll. Right-drag moves the view.
+Save writes all
 block positions to the layout sidecar file (harness.layout.yml, see
 wv_layout.py) and rebuilds the output files.
 
@@ -167,6 +169,7 @@ PAGE = r"""<!DOCTYPE html>
   #status.dirty { color: #b00; }
   #wrap { position: absolute; top: 39px; left: 0; right: 0; bottom: 0; overflow: auto; }
   #wrap > svg { display: block; background: #fff; margin: 10px; }
+  #wrap.panning, #wrap.panning * { cursor: grabbing !important; }
   g.node { cursor: move; }
   g.node.drag { opacity: 0.8; }
 </style>
@@ -176,7 +179,7 @@ PAGE = r"""<!DOCTYPE html>
   <button id="save" title="Write @@LAYOUT@@ and rebuild outputs (Ctrl+S)">Save</button>
   <button id="discard" title="Reload the last saved layout">Discard changes</button>
   <button id="auto" title="Delete @@LAYOUT@@ and use automatic layout">Automatic layout</button>
-  <span>zoom</span><button id="zout">-</button><button id="zfit">fit</button><button id="zin">+</button>
+  <span title="Ctrl + mouse wheel: zoom. Mouse wheels: scroll. Right-drag: move the view.">zoom</span><button id="zout">-</button><button id="zfit">fit</button><button id="zin">+</button>
   <span id="status"></span>
 </div>
 <div id="wrap">@@SVG@@</div>
@@ -300,6 +303,41 @@ document.getElementById("zfit").onclick = () => {
   setZoom(Math.min((wrap.clientWidth - 20) / baseW, (wrap.clientHeight - 20) / baseH));
 };
 document.getElementById("zfit").onclick();
+
+// Ctrl + mouse wheel zooms about the pointer. Without Ctrl, the wheels
+// scroll as usual (browser default).
+const wrapEl = document.getElementById("wrap");
+wrapEl.addEventListener("wheel", (evt) => {
+  if (!evt.ctrlKey) return;
+  evt.preventDefault();
+  const dy = evt.deltaMode === 1 ? evt.deltaY * 33 : evt.deltaY;  // lines -> pixels
+  const r = svg.getBoundingClientRect(), w = wrapEl.getBoundingClientRect();
+  // Pointer position on the drawing, at zoom 1, and the drawing origin in scroll coordinates.
+  const fx = (evt.clientX - r.left) / zoom, fy = (evt.clientY - r.top) / zoom;
+  const left0 = r.left - w.left + wrapEl.scrollLeft, top0 = r.top - w.top + wrapEl.scrollTop;
+  setZoom(zoom * Math.exp(-dy * 0.0015));
+  wrapEl.scrollLeft = left0 + fx * zoom - (evt.clientX - w.left);
+  wrapEl.scrollTop = top0 + fy * zoom - (evt.clientY - w.top);
+}, { passive: false });
+
+// Right-drag moves the view (scrolls), anywhere in the drawing area.
+let pan = null;
+wrapEl.addEventListener("pointerdown", (evt) => {
+  if (evt.button !== 2) return;
+  evt.preventDefault(); evt.stopPropagation();
+  pan = { x: evt.clientX, y: evt.clientY, left: wrapEl.scrollLeft, top: wrapEl.scrollTop };
+  wrapEl.classList.add("panning");
+  wrapEl.setPointerCapture(evt.pointerId);
+}, true);
+wrapEl.addEventListener("pointermove", (evt) => {
+  if (!pan) return;
+  wrapEl.scrollLeft = pan.left - (evt.clientX - pan.x);
+  wrapEl.scrollTop = pan.top - (evt.clientY - pan.y);
+});
+const endPan = () => { pan = null; wrapEl.classList.remove("panning"); };
+wrapEl.addEventListener("pointerup", endPan);
+wrapEl.addEventListener("pointercancel", endPan);
+wrapEl.addEventListener("contextmenu", (evt) => evt.preventDefault());
 
 // ---- save / discard / auto -----------------------------------------------
 async function post(url, body) {
